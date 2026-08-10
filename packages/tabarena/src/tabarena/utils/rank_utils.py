@@ -91,10 +91,15 @@ class RankScorer:
         self.pct = pct
         self.include_partial = include_partial
         df_pivot = df_results.pivot_table(values=metric_error_col, index=task_col, columns=framework_col)
-        df_pivot.values.sort(axis=1)  # NOTE: The framework columns are now no longer correct. Do not use them.
+        # Sort a copy: `.values` does not guarantee a writable array (e.g. memmap-backed or
+        # copy-on-write blocks), so an in-place sort can raise "sort array is read-only".
+        # Sorting drops the meaning of the framework columns; only per-task error lists survive.
+        sorted_errors = df_pivot.to_numpy(copy=True)
+        sorted_errors.sort(axis=1)  # NaNs sort to the end, where the filter below drops them
 
-        # tolist to drop the framework col name, since it is no longer ordered.
-        self.error_dict = {dataset: df_pivot.loc[dataset].dropna().tolist() for dataset in tasks}
+        self.error_dict = {
+            dataset: [e for e in sorted_errors[df_pivot.index.get_loc(dataset)] if not np.isnan(e)] for dataset in tasks
+        }
 
     def rank(self, task: str, error: float) -> float:
         """Get the rank of a result on a dataset given an error."""
